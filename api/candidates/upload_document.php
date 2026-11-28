@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-header('Content-Type: application/json; charset=utf-8');
+require_once __DIR__ . '/../config/api.php';
 
-require_once __DIR__ . '/../config/database.php';
+$authenticatedUser = requireUser($pdo);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -12,7 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-$userId = (int)($_POST['user_id'] ?? 0);
+$userId = (int)$authenticatedUser['user_id'];
 $documentType = trim((string)($_POST['document_type'] ?? ''));
 
 $allowedTypes = [
@@ -22,12 +22,6 @@ $allowedTypes = [
     'police_verification' => 'Police Verification',
     'other' => 'Other',
 ];
-
-if ($userId <= 0) {
-    http_response_code(422);
-    echo json_encode(['success' => false, 'message' => 'Valid user_id is required']);
-    exit;
-}
 
 if (!isset($allowedTypes[$documentType])) {
     http_response_code(422);
@@ -65,16 +59,6 @@ if (!isset($allowedMime[$mime])) {
 }
 
 try {
-    $userStmt = $pdo->prepare('SELECT id, account_status FROM users WHERE id=? AND deleted_at IS NULL LIMIT 1');
-    $userStmt->execute([$userId]);
-    $user = $userStmt->fetch();
-
-    if (!$user) {
-        http_response_code(404);
-        echo json_encode(['success' => false, 'message' => 'Candidate not found']);
-        exit;
-    }
-
     $uploadDir = dirname(__DIR__) . '/uploads/documents/' . $userId;
     if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
         throw new RuntimeException('Unable to create document upload directory');
