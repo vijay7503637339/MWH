@@ -165,7 +165,6 @@ try {
             'mobile' => $mobile,
             'expires_in' => 300,
             'delivery_ref' => $deliveryRef,
-            'provider_message_id' => $providerMessageId,
         ],
     ]);
 } catch (Throwable $e) {
