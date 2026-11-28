@@ -12,7 +12,6 @@ try {
  if((int)$recent->fetchColumn()>=5) respond(['success'=>false,'message'=>'OTP limit reached. Please try again later.'],429);
  $otp=(string)random_int(100000,999999); $hash=password_hash($otp,PASSWORD_DEFAULT); $ip=substr((string)($_SERVER['REMOTE_ADDR']??''),0,45);
  $pdo->beginTransaction();
- $pdo->prepare("DELETE FROM otp_codes WHERE mobile=? AND purpose='signup'")->execute([$mobile]);
  $pdo->prepare("INSERT INTO otp_codes(mobile,purpose,code_hash,expires_at,attempts,max_attempts,requested_ip) VALUES(?,'signup',?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 5 MINUTE),0,5,?)")->execute([$mobile,$hash,$ip]);
  $message='Your Maan World Hospitality OTP is '.$otp.'. It is valid for 5 minutes. Do not share it.';
  $url=str_replace(['Number(s)','Message'],[rawurlencode($mobile),rawurlencode($message)],MWH_PING4SMS_ENDPOINT);
