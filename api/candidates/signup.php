@@ -12,8 +12,8 @@ if(strlen($verificationToken)!==64||!ctype_xdigit($verificationToken))respond(['
 $parts=preg_split('/\s+/', $name, 2);$first=trim((string)($parts[0]??$name));$last=trim((string)($parts[1]??''));if($last==='')$last=$first;
 try{
  $pdo->beginTransaction();
- $otp=$pdo->prepare("SELECT id,code_hash FROM otp_codes WHERE mobile=? AND purpose='signup' AND verified_at IS NOT NULL AND expires_at>UTC_TIMESTAMP() ORDER BY id DESC LIMIT 1 FOR UPDATE");$otp->execute([$mobile]);$otpRow=$otp->fetch(PDO::FETCH_ASSOC);
- if(!$otpRow||!password_verify($verificationToken,(string)$otpRow['code_hash']))throw new DomainException('OTP verification has expired or is invalid. Please verify again.');
+ $otp=$pdo->prepare("SELECT id,code_hash,verified_at,expires_at FROM otp_codes WHERE mobile=? AND purpose='signup' ORDER BY id DESC LIMIT 1 FOR UPDATE");$otp->execute([$mobile]);$otpRow=$otp->fetch(PDO::FETCH_ASSOC);
+ if(!$otpRow||$otpRow['verified_at']===null||strtotime((string)$otpRow['expires_at'])<=time()||!password_verify($verificationToken,(string)$otpRow['code_hash']))throw new DomainException('OTP verification has expired or is invalid. Please verify again.');
  $check=$pdo->prepare('SELECT id FROM users WHERE mobile=? OR LOWER(email)=? LIMIT 1');$check->execute([$mobile,$email]);if($check->fetch())throw new DomainException('This mobile number or email is already registered.');
  $insert=$pdo->prepare("INSERT INTO users(mobile,email,password_hash,account_status,verified_at) VALUES(?,?,?,'pending_verification',UTC_TIMESTAMP())");$insert->execute([$mobile,$email,password_hash($password,PASSWORD_DEFAULT)]);
  $userId=(int)$pdo->lastInsertId();$profile=$pdo->prepare('INSERT INTO candidate_profiles(user_id,first_name,last_name,country) VALUES(?,?,?,?)');$profile->execute([$userId,$first,$last,'India']);
