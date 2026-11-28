@@ -10,7 +10,7 @@ The initial schema is in:
 
 `database/migrations/001_initial_schema.sql`
 
-All future schema changes must be added as new sequential migrations:
+The latest signup OTP / Ping4SMS delivery-report schema change is `database/migrations/017_ping4sms_delivery_reports.sql`. Apply it to an existing production database before deploying the matching OTP API.\n\nAll future schema changes must be added as new sequential migrations:
 
 ```text
 002_add_x.sql
