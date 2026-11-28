@@ -13,7 +13,7 @@ try {
  $otp=(string)random_int(100000,999999); $hash=password_hash($otp,PASSWORD_DEFAULT); $ip=substr((string)($_SERVER['REMOTE_ADDR']??''),0,45);
  $pdo->beginTransaction();
  $pdo->prepare("INSERT INTO otp_codes(mobile,purpose,code_hash,expires_at,attempts,max_attempts,requested_ip) VALUES(?,'signup',?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 5 MINUTE),0,5,?)")->execute([$mobile,$hash,$ip]);
- $message='Your Maan World Hospitality OTP is '.$otp.'. It is valid for 5 minutes. Do not share it.';
+ $message='Dear Customer,'.$otp.' is your verification code -PNGOTP';
  $url=str_replace(['Number(s)','Message'],[rawurlencode($mobile),rawurlencode($message)],MWH_PING4SMS_ENDPOINT);
  $ch=curl_init($url); curl_setopt_array($ch,[CURLOPT_RETURNTRANSFER=>true,CURLOPT_CONNECTTIMEOUT=>10,CURLOPT_TIMEOUT=>20,CURLOPT_SSL_VERIFYPEER=>true]);
  $response=curl_exec($ch); $error=curl_error($ch); $status=(int)curl_getinfo($ch,CURLINFO_HTTP_CODE); curl_close($ch);
