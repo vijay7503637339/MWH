@@ -1,48 +1,23 @@
 <?php
 declare(strict_types=1);
-header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *'); header('Access-Control-Allow-Methods: POST, OPTIONS'); header('Access-Control-Allow-Headers: Content-Type');
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') exit;
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') { http_response_code(405); echo json_encode(['success'=>false,'message'=>'POST request required']); exit; }
-require_once __DIR__ . '/../config/database.php'; require_once __DIR__ . '/../config/security.php';
-function inputData(): array { $data=json_decode(file_get_contents('php://input') ?: '',true); return is_array($data)?$data:$_POST; }
-function normalizeDateOfBirth(array $data): string {
- $raw=trim((string)($data['date_of_birth']??$data['dob']??''));
- if($raw==='') throw new InvalidArgumentException('date_of_birth is required');
- foreach(['d/m/Y','Y-m-d','d-m-Y','d.m.Y'] as $format){
-  $date=DateTimeImmutable::createFromFormat('!'.$format,$raw);
-  $errors=DateTimeImmutable::getLastErrors();
-  $hasErrors=is_array($errors)&&($errors['warning_count']>0||$errors['error_count']>0);
-  if($date instanceof DateTimeImmutable&&!$hasErrors&&$date->format($format)===$raw){
-   return $date->format('Y-m-d');
-  }
- }
- throw new InvalidArgumentException('Invalid date_of_birth. Use DD/MM/YYYY');
-}
-function requiredString(array $data,string $key,int $max=255):string { $v=trim((string)($data[$key]??'')); if($v===''||strlen($v)>$max) throw new InvalidArgumentException("{$key} is required"); return $v; }
-$data=inputData();
-try {
- $mobile=requiredString($data,'mobile',20); if(!preg_match('/^[0-9+()\- ]{8,20}$/',$mobile)) throw new InvalidArgumentException('Invalid mobile number');
- $password=requiredString($data,'password',255); if(strlen($password)<8) throw new InvalidArgumentException('Password must be at least 8 characters');
- $email=trim((string)($data['email']??'')); if($email!==''&&!filter_var($email,FILTER_VALIDATE_EMAIL)) throw new InvalidArgumentException('Invalid email address');
- $firstName=requiredString($data,'first_name',100); $lastName=requiredString($data,'last_name',100);
- $dateOfBirth=normalizeDateOfBirth($data); $gender=trim((string)($data['gender']??''))?:null; $fullAddress=trim((string)($data['full_address']??''))?:null;
- $preferredArea=trim((string)($data['preferred_area']??''))?:null;
- $city=trim((string)($data['city']??$preferredArea??''))?:null;
- $postcode=trim((string)($data['postcode']??''))?:null;
- $experienceYears=(float)($data['experience_years']??$data['experience']??0); if($experienceYears<0||$experienceYears>99.9) throw new InvalidArgumentException('Invalid experience_years');
- $categoryId=(int)($data['category_id']??0); $jobRoleId=(int)($data['job_role_id']??0); if($categoryId<=0||$jobRoleId<=0) throw new InvalidArgumentException('category_id and job_role_id are required');
- $paymentType=trim((string)($data['payment_type']??'')); if(!in_array($paymentType,['bank','upi'],true)) throw new InvalidArgumentException('payment_type must be bank or upi');
+require_once __DIR__ . '/../config/api.php';
+if($_SERVER['REQUEST_METHOD']!=='POST')respond(['success'=>false,'message'=>'Method not allowed'],405);
+$data=jsonInput(); $name=trim((string)($data['name']??'')); $email=strtolower(trim((string)($data['email']??'')));
+$mobile=preg_replace('/\D+/', '', (string)($data['mobile']??'')); $password=(string)($data['password']??'');$verificationToken=trim((string)($data['verification_token']??''));
+if($name===''||strlen($name)>200)respond(['success'=>false,'message'=>'Name is required (maximum 200 characters)'],422);
+if(!filter_var($email,FILTER_VALIDATE_EMAIL)||strlen($email)>190)respond(['success'=>false,'message'=>'A valid email address is required'],422);
+if(!preg_match('/^[6-9]\d{9}$/',$mobile))respond(['success'=>false,'message'=>'A valid 10-digit mobile number is required'],422);
+if(strlen($password)<8||strlen($password)>72)respond(['success'=>false,'message'=>'Password must be between 8 and 72 characters'],422);
+if(strlen($verificationToken)!==64||!ctype_xdigit($verificationToken))respond(['success'=>false,'message'=>'Please verify your mobile number using OTP first'],422);
+$parts=preg_split('/\s+/', $name, 2);$first=trim((string)($parts[0]??$name));$last=trim((string)($parts[1]??''));if($last==='')$last=$first;
+try{
  $pdo->beginTransaction();
- $check=$pdo->prepare('SELECT id FROM users WHERE mobile=? LIMIT 1'); $check->execute([$mobile]); if($check->fetch()) throw new InvalidArgumentException('Mobile number is already registered');
- if($email!==''){ $check=$pdo->prepare('SELECT id FROM users WHERE email=? LIMIT 1'); $check->execute([$email]); if($check->fetch()) throw new InvalidArgumentException('Email is already registered'); }
- $roleCheck=$pdo->prepare('SELECT id FROM job_roles WHERE id=? AND category_id=? AND is_active=1 AND deleted_at IS NULL LIMIT 1'); $roleCheck->execute([$jobRoleId,$categoryId]); if(!$roleCheck->fetch()) throw new InvalidArgumentException('Selected job role is not valid for the selected category');
- $stmt=$pdo->prepare('INSERT INTO users(mobile,email,password_hash,account_status) VALUES(?,?,?,?)'); $stmt->execute([$mobile,$email!==''?$email:null,password_hash($password,PASSWORD_DEFAULT),'pending_verification']); $userId=(int)$pdo->lastInsertId();
- $stmt=$pdo->prepare('INSERT INTO candidate_profiles(user_id,first_name,last_name,date_of_birth,gender,full_address,city,country,postcode) VALUES(?,?,?,?,?,?,?,?,?)'); $stmt->execute([$userId,$firstName,$lastName,$dateOfBirth,$gender,$fullAddress,$city,'India',$postcode]);
- $previousCompany=trim((string)($data['previous_company_name']??''))?:null; $stmt=$pdo->prepare('INSERT INTO professional_details(user_id,experience_years,previous_company_name) VALUES(?,?,?)'); $stmt->execute([$userId,$experienceYears,$previousCompany]);
- $travelDistance=isset($data['max_travel_distance_km'])?(float)$data['max_travel_distance_km']:null; $workingHours=isset($data['preferred_working_hours'])?(float)$data['preferred_working_hours']:null; $stmt=$pdo->prepare('INSERT INTO job_preferences(user_id,category_id,job_role_id,max_travel_distance_km,preferred_working_hours) VALUES(?,?,?,?,?)'); $stmt->execute([$userId,$categoryId,$jobRoleId,$travelDistance,$workingHours]);
- $accountNumber=trim((string)($data['account_number']??''))?:null; $upiId=trim((string)($data['upi_id']??''))?:null; $ifsc=trim((string)($data['ifsc_code']??$data['ifsc']??''))?:null; $bankName=trim((string)($data['bank_name']??''))?:null; $accountHolder=trim((string)($data['account_holder_name']??''))?:null; $branchName=trim((string)($data['branch_name']??''))?:null;
- if($paymentType==='bank'&&($accountNumber===null||$ifsc===null)) throw new InvalidArgumentException('Bank account number and IFSC are required'); if($paymentType==='upi'&&$upiId===null) throw new InvalidArgumentException('UPI ID is required');
- $encryptedAccount=$accountNumber!==null?encryptSensitive($accountNumber):null; $stmt=$pdo->prepare('INSERT INTO candidate_payment_profiles(user_id,payment_type,account_holder_name,bank_name,account_number_encrypted,ifsc_code,branch_name,upi_id) VALUES(?,?,?,?,?,?,?,?)'); $stmt->execute([$userId,$paymentType,$accountHolder,$bankName,$encryptedAccount,$ifsc,$branchName,$upiId]);
- $pdo->commit(); http_response_code(201); echo json_encode(['success'=>true,'message'=>'Candidate signup submitted for verification','data'=>['user_id'=>$userId,'account_status'=>'pending_verification']]);
-} catch(InvalidArgumentException $e){if($pdo->inTransaction())$pdo->rollBack();http_response_code(422);echo json_encode(['success'=>false,'message'=>$e->getMessage()]);} catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();error_log($e->getMessage());http_response_code(500);echo json_encode(['success'=>false,'message'=>'Unable to complete signup']);}
+ $otp=$pdo->prepare("SELECT id,code_hash,verified_at,expires_at FROM otp_codes WHERE mobile=? AND purpose='signup' ORDER BY id DESC LIMIT 1 FOR UPDATE");$otp->execute([$mobile]);$otpRow=$otp->fetch(PDO::FETCH_ASSOC);
+ if(!$otpRow||$otpRow['verified_at']===null||strtotime((string)$otpRow['expires_at'])<=time()||!password_verify($verificationToken,(string)$otpRow['code_hash']))throw new DomainException('OTP verification has expired or is invalid. Please verify again.');
+ $check=$pdo->prepare('SELECT id FROM users WHERE mobile=? OR LOWER(email)=? LIMIT 1');$check->execute([$mobile,$email]);if($check->fetch())throw new DomainException('This mobile number or email is already registered.');
+ $insert=$pdo->prepare("INSERT INTO users(mobile,email,password_hash,account_status,verified_at) VALUES(?,?,?,'pending_verification',UTC_TIMESTAMP())");$insert->execute([$mobile,$email,password_hash($password,PASSWORD_DEFAULT)]);
+ $userId=(int)$pdo->lastInsertId();$profile=$pdo->prepare('INSERT INTO candidate_profiles(user_id,first_name,last_name,country) VALUES(?,?,?,?)');$profile->execute([$userId,$first,$last,'India']);
+ $pdo->prepare('DELETE FROM otp_codes WHERE id=?')->execute([$otpRow['id']]);$pdo->commit();
+ respond(['success'=>true,'message'=>'Signup completed successfully. Your account is pending admin verification.','data'=>['user_id'=>$userId,'account_status'=>'pending_verification']],201);
+}catch(DomainException $e){if($pdo->inTransaction())$pdo->rollBack();respond(['success'=>false,'message'=>$e->getMessage()],422);}
+catch(Throwable $e){if($pdo->inTransaction())$pdo->rollBack();error_log('Candidate signup: '.$e->getMessage());respond(['success'=>false,'message'=>'Unable to complete signup'],500);}
